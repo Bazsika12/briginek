@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Brigichips Öltöző</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #3a5a3a; color: #4a2c1d; font-family: "Trebuchet MS", system-ui, sans-serif; min-height: 100vh; display: flex; justify-content: center; align-items: flex-start; padding: 16px; }
+    main { width: 100%; max-width: 420px; background: #f6e3b4; border: 4px solid #6b3f1f; border-radius: 8px; padding: 16px; display: grid; gap: 10px; text-align: center; }
+    canvas { width: 192px; height: 240px; margin: 0 auto; image-rendering: pixelated; background: #dbe8f2; border: 3px solid #6b3f1f; }
+    label { display: flex; justify-content: space-between; align-items: center; font-weight: bold; }
+    select, button { font: bold 14px "Trebuchet MS", system-ui; padding: 6px 10px; border: 2px solid #6b3f1f; border-radius: 4px; background: #fffaf0; color: #4a2c1d; cursor: pointer; }
+    code { display: block; font-size: 17px; font-weight: bold; background: #fffaf0; border: 2px dashed #6b3f1f; padding: 8px; word-break: break-all; }
+    a { color: #6b3f1f; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1 id="title">Öltöző</h1>
+    <canvas id="preview" width="32" height="40"></canvas>
+    <button id="rotate" type="button">🔄 Forgatás</button>
+    <label>Ruha <select id="skin"></select></label>
+    <label>Szemüveg <select id="glasses"></select></label>
+    <label>Nadrág <select id="pants"></select></label>
+    <label id="phonesRow" hidden>Fehér fejhallgató <input type="checkbox" id="headphones" /></label>
+    <label id="tiaraRow" hidden>Tiara <input type="checkbox" id="tiara" /></label>
+    <div id="codeBox">
+      <p>Nyomd meg a Másolás gombot, és illeszd be a Twitch chatbe. A kód egyszer használható.</p>
+      <code id="code"></code>
+      <button id="copy" type="button">📋 Másolás</button>
+      <p id="copyHelp" role="status" hidden></p>
+    </div>
+    <p id="saved" hidden>A változás azonnal mentődik.</p>
+    <a id="back" href="index.html?vezerlo=1" hidden>Vissza a játékhoz</a>
+  </main>
+  <script src="shared.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const streamer = readStore(KEYS.streamerLogin, false) === true && !new URLSearchParams(location.search).has("nezo");
+    const onBot = location.protocol === "http:" && ["localhost", "127.0.0.1"].includes(location.hostname);
+    const PREVIEW_KEY = "brigichips_viewer_preview_v084";
+    let outfit = cleanOutfit(streamer ? readStore(KEYS.streamerOutfit, STREAMER_DEFAULT) : readStore(PREVIEW_KEY, { skin: "mikulas" }));
+    let dir = 0;
+    let command = ""; // a teljes chatsor csak a vágólapra kerül
+    for (const [id, list] of [["skin", SKINS], ["glasses", GLASSES], ["pants", PANTS]]) {
+      for (const item of list) $(id).add(new Option((item.xmas ? "🎄 " : "") + item.label, item.id));
+      $(id).value = outfit[id];
+    }
+    $("headphones").checked = outfit.headphones;
+    $("tiara").checked = outfit.tiara;
+    if (streamer) {
+      $("title").textContent = "Brigi öltözője";
+      $("phonesRow").hidden = $("tiaraRow").hidden = $("saved").hidden = $("back").hidden = false;
+      $("codeBox").hidden = true;
+    }
+    function draw() {
+      const c = $("preview").getContext("2d");
+      c.clearRect(0, 0, 32, 40);
+      drawCharacter(c, 16, 35, outfit, dir);
+    }
+    function save() {
+      writeStore(KEYS.streamerOutfit, outfit);
+      if (onBot) fetch("/api/outfit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(outfit) }).catch(() => {});
+    }
+    function newCode() {
+      const code = encodeOutfit(outfit);
+      command = "!verify " + code;
+      $("code").textContent = code;
+      $("copy").textContent = "📋 Másolás";
+      $("copyHelp").hidden = true;
+    }
+    function changed() {
+      outfit = cleanOutfit({
+        skin: $("skin").value, glasses: $("glasses").value, pants: $("pants").value,
+        headphones: streamer && $("headphones").checked, tiara: streamer && $("tiara").checked
+      });
+      draw();
+      if (streamer) save();
+      else { writeStore(PREVIEW_KEY, outfit); newCode(); }
+    }
+    for (const id of ["skin", "glasses", "pants", "headphones", "tiara"]) $(id).addEventListener("change", changed);
+    $("rotate").addEventListener("click", () => { dir = (dir + 1) % 4; draw(); });
+    $("copy").addEventListener("click", async () => {
+      const text = command;
+      let ok = true;
+      try { await navigator.clipboard.writeText(text); }
+      catch {
+        const area = document.createElement("textarea");
+        area.value = text; document.body.appendChild(area); area.select();
+        try { ok = document.execCommand("copy"); } catch { ok = false; }
+        area.remove();
+      }
+      $("copy").textContent = ok ? "Kimásolva ✔" : "A másolás nem sikerült";
+      $("copyHelp").hidden = ok;
+      $("copyHelp").textContent = ok ? "" : "Jelöld ki és másold ki a kódot. A chatbe írj elé egy felkiáltójelet, utána azt, hogy verify, majd egy szóközt.";
+    });
+    draw();
+    if (!streamer) newCode();
+  </script>
+</body>
+</html>
